@@ -438,39 +438,81 @@
     }
   }
 
-  // Background: Coastal Lighthouse, Animated Beams, Stars & Ocean
+  // Background: Coastal Lighthouse, Moonlight, Distant Islands, Rocky Shores & Ocean
   function drawCoastalBackground() {
-    // Night sky
+    // Atmospheric night sky
     const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);
-    skyGrad.addColorStop(0, "#030712");
-    skyGrad.addColorStop(0.55, "#0a1936");
-    skyGrad.addColorStop(1, "#183b66");
+    skyGrad.addColorStop(0, "#020611");
+    skyGrad.addColorStop(0.5, "#081733");
+    skyGrad.addColorStop(0.85, "#13315c");
+    skyGrad.addColorStop(1, "#1e4473");
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, HORIZON_Y);
 
     // Twinkling stars
     for (const s of bgStars) {
-      const alpha = 0.3 + 0.7 * Math.abs(Math.sin(elapsedTime * s.speed + s.phase));
+      const alpha = 0.28 + 0.72 * Math.abs(Math.sin(elapsedTime * s.speed + s.phase));
       ctx.fillStyle = `rgba(225, 240, 255, ${alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    // Moon & atmospheric halo
+    const moonX = 1040;
+    const moonY = 125;
+    const moonHalo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 170);
+    moonHalo.addColorStop(0, "rgba(220, 238, 255, 0.35)");
+    moonHalo.addColorStop(0.4, "rgba(140, 190, 245, 0.12)");
+    moonHalo.addColorStop(1, "rgba(20, 50, 95, 0)");
+    ctx.fillStyle = moonHalo;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 170, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#eef6ff";
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 32, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle horizon mist
+    const mistGrad = ctx.createLinearGradient(0, HORIZON_Y - 70, 0, HORIZON_Y);
+    mistGrad.addColorStop(0, "rgba(30, 68, 115, 0)");
+    mistGrad.addColorStop(1, "rgba(110, 165, 220, 0.16)");
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, HORIZON_Y - 70, LOGICAL_WIDTH, 70);
+
+    // Distant islands silhouette
+    ctx.fillStyle = "#0b1e38";
+    ctx.beginPath();
+    ctx.moveTo(420, HORIZON_Y);
+    ctx.quadraticCurveTo(510, HORIZON_Y - 38, 610, HORIZON_Y - 12);
+    ctx.quadraticCurveTo(680, HORIZON_Y - 26, 750, HORIZON_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#08172e";
+    ctx.beginPath();
+    ctx.moveTo(890, HORIZON_Y);
+    ctx.quadraticCurveTo(985, HORIZON_Y - 46, 1085, HORIZON_Y - 16);
+    ctx.quadraticCurveTo(1165, HORIZON_Y - 30, 1235, HORIZON_Y);
+    ctx.closePath();
+    ctx.fill();
+
     // Lighthouse coordinates (left coastal cliff)
     const lhX = 165;
-    const lhTopY = 295;
+    const lhTopY = 290;
 
     // Animated rotating Fresnel lighthouse beams
     ctx.save();
     ctx.translate(lhX, lhTopY);
     const sweep = Math.sin(elapsedTime * 0.65) * 0.55;
     for (const dir of [sweep, sweep + Math.PI]) {
-      const beamLen = 1150;
+      const beamLen = 1180;
       const spread = 0.14;
       const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, beamLen);
-      grad.addColorStop(0, "rgba(255, 232, 145, 0.34)");
-      grad.addColorStop(0.45, "rgba(255, 220, 120, 0.10)");
+      grad.addColorStop(0, "rgba(255, 234, 150, 0.38)");
+      grad.addColorStop(0.45, "rgba(255, 220, 120, 0.11)");
       grad.addColorStop(1, "rgba(120, 200, 255, 0)");
 
       ctx.fillStyle = grad;
@@ -482,24 +524,36 @@
     }
     ctx.restore();
 
-    // Rocky coastal cliff
-    ctx.fillStyle = "#091322";
+    // Rocky coastal cliff (left)
+    ctx.fillStyle = "#081220";
     ctx.beginPath();
-    ctx.moveTo(0, HORIZON_Y);
-    ctx.lineTo(0, HORIZON_Y - 75);
-    ctx.lineTo(95, HORIZON_Y - 95);
-    ctx.lineTo(220, HORIZON_Y - 82);
-    ctx.lineTo(295, HORIZON_Y);
+    ctx.moveTo(0, HORIZON_Y + 6);
+    ctx.lineTo(0, HORIZON_Y - 82);
+    ctx.lineTo(65, HORIZON_Y - 102);
+    ctx.lineTo(135, HORIZON_Y - 94);
+    ctx.lineTo(225, HORIZON_Y - 84);
+    ctx.lineTo(310, HORIZON_Y + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Secondary rocky shore outcrop (right)
+    ctx.fillStyle = "#07101d";
+    ctx.beginPath();
+    ctx.moveTo(1090, HORIZON_Y + 8);
+    ctx.lineTo(1165, HORIZON_Y - 26);
+    ctx.lineTo(1235, HORIZON_Y - 38);
+    ctx.lineTo(1280, HORIZON_Y - 22);
+    ctx.lineTo(1280, HORIZON_Y + 8);
     ctx.closePath();
     ctx.fill();
 
     // Lighthouse tower
-    ctx.fillStyle = "#d9e2ec";
+    ctx.fillStyle = "#dbe4ee";
     ctx.beginPath();
-    ctx.moveTo(lhX - 22, HORIZON_Y - 86);
+    ctx.moveTo(lhX - 22, HORIZON_Y - 88);
     ctx.lineTo(lhX - 14, lhTopY + 22);
     ctx.lineTo(lhX + 14, lhTopY + 22);
-    ctx.lineTo(lhX + 22, HORIZON_Y - 86);
+    ctx.lineTo(lhX + 22, HORIZON_Y - 88);
     ctx.closePath();
     ctx.fill();
 
@@ -513,9 +567,9 @@
     ctx.closePath();
     ctx.fill();
 
-    // Lantern room & Fresnel glow
+    // Gallery deck & lantern room
     ctx.fillStyle = "#1b2838";
-    ctx.fillRect(lhX - 17, lhTopY + 14, 34, 10);
+    ctx.fillRect(lhX - 19, lhTopY + 14, 38, 9);
     ctx.fillStyle = "#ffe58f";
     ctx.fillRect(lhX - 11, lhTopY - 6, 22, 20);
 
@@ -523,26 +577,36 @@
     ctx.fillStyle = "#1b2838";
     ctx.beginPath();
     ctx.moveTo(lhX - 16, lhTopY - 6);
-    ctx.lineTo(lhX, lhTopY - 24);
+    ctx.lineTo(lhX, lhTopY - 25);
     ctx.lineTo(lhX + 16, lhTopY - 6);
     ctx.closePath();
     ctx.fill();
 
-    // Ocean gradient
+    // Deep blue ocean gradient
     const seaGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, LOGICAL_HEIGHT);
-    seaGrad.addColorStop(0, "#0b2442");
-    seaGrad.addColorStop(1, "#030914");
+    seaGrad.addColorStop(0, "#0b2748");
+    seaGrad.addColorStop(0.5, "#06172e");
+    seaGrad.addColorStop(1, "#020812");
     ctx.fillStyle = seaGrad;
     ctx.fillRect(0, HORIZON_Y, LOGICAL_WIDTH, LOGICAL_HEIGHT - HORIZON_Y);
 
+    // Shimmering moonlight reflection on water
+    for (let i = 0; i < 8; i++) {
+      const ry = HORIZON_Y + 14 + i * 18;
+      const rw = 90 - i * 6 + Math.sin(elapsedTime * 2 + i) * 14;
+      const rx = moonX - rw / 2 + Math.sin(elapsedTime * 1.4 + i * 0.8) * 10;
+      ctx.fillStyle = `rgba(220, 240, 255, ${(0.22 - i * 0.022).toFixed(3)})`;
+      ctx.fillRect(rx, ry, rw, 3);
+    }
+
     // Animated ocean waves
-    ctx.strokeStyle = "rgba(130, 200, 255, 0.2)";
-    ctx.lineWidth = 2;
-    for (let row = 0; row < 4; row++) {
-      const baseY = HORIZON_Y + 24 + row * 32;
+    for (let row = 0; row < 5; row++) {
+      const baseY = HORIZON_Y + 20 + row * 28;
+      ctx.strokeStyle = `rgba(135, 205, 255, ${(0.24 - row * 0.03).toFixed(2)})`;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       for (let x = 0; x <= LOGICAL_WIDTH; x += 24) {
-        const waveY = baseY + Math.sin(x * 0.015 + elapsedTime * (1.2 + row * 0.3) + row) * 5;
+        const waveY = baseY + Math.sin(x * 0.015 + elapsedTime * (1.1 + row * 0.25) + row) * 5;
         if (x === 0) ctx.moveTo(x, waveY);
         else ctx.lineTo(x, waveY);
       }
@@ -550,7 +614,7 @@
     }
 
     // Horizon line
-    ctx.strokeStyle = "rgba(160, 210, 255, 0.35)";
+    ctx.strokeStyle = "rgba(170, 215, 255, 0.35)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(0, HORIZON_Y);
