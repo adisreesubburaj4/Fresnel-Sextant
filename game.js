@@ -13,13 +13,14 @@
   canvas.width = LOGICAL_WIDTH;
   canvas.height = LOGICAL_HEIGHT;
 
-  // Game states
+  // Centralized game states
   const STATE = {
     MENU: "menu",
     INSTRUCTIONS: "instructions",
     LEVELS: "levels",
     PLAYING: "playing",
     PAUSED: "paused",
+    LEVEL_COMPLETE: "level_complete",
     GAME_OVER: "gameover",
   };
 
@@ -56,9 +57,27 @@
 
   let gameState = STATE.MENU;
   let selectedLevel = 0;
+  let unlockedLevel = 0;
   let soundEnabled = true;
   let lastTime = 0;
   let elapsedTime = 0;
+
+  // Smooth screen transition state
+  let transitionAlpha = 0;
+  let transitionPhase = "idle"; // "idle" | "out" | "in"
+  let pendingState = null;
+
+  function changeState(nextState, immediate = false) {
+    if (immediate) {
+      gameState = nextState;
+      transitionAlpha = 0;
+      transitionPhase = "idle";
+      pendingState = null;
+      return;
+    }
+    pendingState = nextState;
+    transitionPhase = "out";
+  }
 
   // Pointer state
   const pointer = { x: 0, y: 0 };
@@ -240,7 +259,10 @@
       spawnTarget();
 
       if (routeFixes >= routeGoal) {
-        gameState = STATE.GAME_OVER;
+        if (selectedLevel + 1 < LEVELS.length && unlockedLevel < selectedLevel + 1) {
+          unlockedLevel = selectedLevel + 1;
+        }
+        changeState(STATE.LEVEL_COMPLETE);
       }
     } else {
       combo = 0;
@@ -303,6 +325,20 @@
     ];
   }
 
+  function getLevelCompleteButtons() {
+    const cx = LOGICAL_WIDTH / 2;
+    const btns = [];
+    if (selectedLevel + 1 < LEVELS.length) {
+      btns.push({ id: "next_level", label: "NEXT VOYAGE", x: cx - 140, y: 380, w: 280, h: 52, primary: true });
+      btns.push({ id: "retry", label: "REPLAY", x: cx - 220, y: 450, w: 200, h: 50 });
+      btns.push({ id: "menu", label: "MAIN MENU", x: cx + 20, y: 450, w: 200, h: 50 });
+    } else {
+      btns.push({ id: "retry", label: "SAIL AGAIN", x: cx - 220, y: 420, w: 200, h: 52, primary: true });
+      btns.push({ id: "menu", label: "MAIN MENU", x: cx + 20, y: 420, w: 200, h: 52 });
+    }
+    return btns;
+  }
+
   function getGameOverButtons() {
     const cx = LOGICAL_WIDTH / 2;
     return [
@@ -317,6 +353,7 @@
     if (gameState === STATE.LEVELS) return getLevelButtons();
     if (gameState === STATE.PLAYING) return getHudButtons();
     if (gameState === STATE.PAUSED) return getPausedButtons();
+    if (gameState === STATE.LEVEL_COMPLETE) return getLevelCompleteButtons();
     if (gameState === STATE.GAME_OVER) return getGameOverButtons();
     return [];
   }
@@ -392,16 +429,19 @@
 
     if (btn.id === "play" || btn.id === "retry" || btn.id === "restart") {
       startGame();
+    } else if (btn.id === "next_level") {
+      selectedLevel = Math.min(LEVELS.length - 1, selectedLevel + 1);
+      startGame();
     } else if (btn.id === "pause") {
-      gameState = STATE.PAUSED;
+      changeState(STATE.PAUSED, true);
     } else if (btn.id === "resume") {
-      gameState = STATE.PLAYING;
+      changeState(STATE.PLAYING, true);
     } else if (btn.id === "instructions") {
-      gameState = STATE.INSTRUCTIONS;
+      changeState(STATE.INSTRUCTIONS);
     } else if (btn.id === "levels") {
-      gameState = STATE.LEVELS;
+      changeState(STATE.LEVELS);
     } else if (btn.id === "back" || btn.id === "menu") {
-      gameState = STATE.MENU;
+      changeState(STATE.MENU);
     } else if (btn.id.startsWith("level_")) {
       selectedLevel = btn.levelIndex;
     }
@@ -442,6 +482,21 @@
   // Update loop
   function update(dt) {
     elapsedTime += dt;
+
+    // Smooth screen transition update
+    if (transitionPhase === "out") {
+      transitionAlpha = Math.min(1, transitionAlpha + dt * 5.5);
+      if (transitionAlpha >= 1) {
+        gameState = pendingState;
+        pendingState = null;
+        transitionPhase = "in";
+      }
+    } else if (transitionPhase === "in") {
+      transitionAlpha = Math.max(0, transitionAlpha - dt * 5.5);
+      if (transitionAlpha <= 0) {
+        transitionPhase = "idle";
+      }
+    }
 
     if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.2);
     if (beamPulse > 0) beamPulse = Math.max(0, beamPulse - dt * 3.5);
@@ -951,6 +1006,28 @@
     }
   }
 
+  function drawLevelComplete() {
+    ctx.fillStyle = "rgba(4, 9, 20, 0.78)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd86b";
+    ctx.font = "bold 54px system-ui, sans-serif";
+    ctx.fillText("SAFE ROUTE CHARTED!", LOGICAL_WIDTH / 2, 250);
+
+    ctx.fillStyle = "#cde0f5";
+    ctx.font = "24px system-ui, sans-serif";
+    ctx.fillText(
+      `${LEVELS[selectedLevel].name} Cleared  •  Score: ${score}`,
+      LOGICAL_WIDTH / 2,
+      315
+    );
+
+    for (const btn of getLevelCompleteButtons()) {
+      drawButton(btn);
+    }
+  }
+
   function drawGameOver() {
     ctx.fillStyle = "rgba(4, 9, 20, 0.78)";
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
@@ -998,8 +1075,15 @@
       drawInstructions();
     } else if (gameState === STATE.LEVELS) {
       drawLevelSelection();
+    } else if (gameState === STATE.LEVEL_COMPLETE) {
+      drawLevelComplete();
     } else if (gameState === STATE.GAME_OVER) {
       drawGameOver();
+    }
+
+    if (transitionAlpha > 0) {
+      ctx.fillStyle = `rgba(2, 6, 17, ${transitionAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     }
   }
 
