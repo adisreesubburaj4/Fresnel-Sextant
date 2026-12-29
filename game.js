@@ -123,6 +123,22 @@
   const bgStars = [];
   const targets = [];
   const particles = [];
+  const shoals = [];
+
+  function initShoals() {
+    shoals.length = 0;
+    const count = selectedLevel === 0 ? 2 : 3;
+    for (let i = 0; i < count; i++) {
+      shoals.push({
+        x: 520 + i * 240,
+        y: HORIZON_Y + 38 + (i % 2) * 32,
+        vx: (i % 2 === 0 ? 1 : -1) * (28 + selectedLevel * 14),
+        rx: 38,
+        ry: 12,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
 
   // Web Audio API synthesizer (no external assets needed)
   let audioCtx = null;
@@ -295,11 +311,12 @@
     timeRemaining = lvl.duration;
     lives = 3;
     routeFixes = 0;
-    routeGoal = 8 + selectedLevel * 4;
-    fogIntensity = 0.12 + selectedLevel * 0.12;
+    routeGoal = selectedLevel === 0 ? 5 : 8 + selectedLevel * 4;
+    fogIntensity = selectedLevel === 0 ? 0 : 0.12 + selectedLevel * 0.12;
     armAngle = -Math.PI / 2;
     targets.length = 0;
     particles.length = 0;
+    initShoals();
     flashAlpha = 0;
     beamPulse = 0;
 
@@ -724,7 +741,19 @@
     }
 
     const lvl = LEVELS[selectedLevel];
-    fogIntensity = Math.min(0.75, fogIntensity + dt * 0.006);
+    if (selectedLevel > 0) {
+      fogIntensity = Math.min(0.75, fogIntensity + dt * 0.006);
+    }
+
+    // Update moving shoals
+    for (const sh of shoals) {
+      sh.x += sh.vx * dt;
+      sh.phase += dt * 2.5;
+      if (sh.x < 340 || sh.x > 1060) {
+        sh.vx *= -1;
+        sh.x = Math.max(340, Math.min(1060, sh.x));
+      }
+    }
 
     for (let i = targets.length - 1; i >= 0; i--) {
       const t = targets[i];
@@ -952,6 +981,32 @@
     ctx.moveTo(0, HORIZON_Y);
     ctx.lineTo(LOGICAL_WIDTH, HORIZON_Y);
     ctx.stroke();
+  }
+
+  function drawShoals() {
+    for (const sh of shoals) {
+      const bob = Math.sin(sh.phase) * 2.5;
+      ctx.save();
+      ctx.translate(sh.x, sh.y + bob);
+
+      // Animated foam ring around shoal
+      ctx.strokeStyle = "rgba(180, 230, 255, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, sh.rx + 8, sh.ry + 4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rocky shoal body
+      ctx.fillStyle = "#16293d";
+      ctx.strokeStyle = "#d4af37";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sh.rx, sh.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
   }
 
   function drawSeaLaneSystem() {
@@ -1391,6 +1446,22 @@
     ctx.font = "bold 22px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(`TIME: ${Math.ceil(timeRemaining)}s`, LOGICAL_WIDTH - 123, 88);
+
+    // Simple introductory hint on Level 1
+    if (selectedLevel === 0) {
+      ctx.fillStyle = "rgba(6, 14, 28, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(LOGICAL_WIDTH / 2 - 310, LOGICAL_HEIGHT - 44, 620, 30, 8);
+      ctx.fill();
+      ctx.fillStyle = "#cde0f5";
+      ctx.font = "14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "Tip: Rotate M1 (A/D) & M2 (←/→) or drag mirrors to align the Safe Lane to the Harbor",
+        LOGICAL_WIDTH / 2,
+        LOGICAL_HEIGHT - 24
+      );
+    }
   }
 
   function drawPaused() {
@@ -1451,6 +1522,7 @@
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     drawCoastalBackground();
+    drawShoals();
     drawSeaLaneSystem();
     drawHorizonMirrors();
 
