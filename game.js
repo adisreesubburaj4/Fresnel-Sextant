@@ -115,7 +115,10 @@
     { id: 1, x: 410, y: HORIZON_Y - 22, angle: -0.45, radius: 28 },
     { id: 2, x: 870, y: HORIZON_Y - 22, angle: -2.65, radius: 28 },
   ];
+  const DESTINATION = { x: 1140, y: HORIZON_Y - 22 };
   let draggingMirror = null;
+  let seaLaneAligned = false;
+  let seaLaneCooldown = 0;
 
   const bgStars = [];
   const targets = [];
@@ -171,8 +174,24 @@
     playTone(180, 0.18, "sawtooth", 0.06);
   }
 
+  function normalizeAngleDiff(a, b) {
+    let d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return Math.abs(d);
+  }
+
+  function getSeaLaneStatus() {
+    const m1 = horizonMirrors[0];
+    const m2 = horizonMirrors[1];
+    const targetM1 = Math.atan2(m2.y - m1.y, m2.x - m1.x);
+    const targetM2 = Math.atan2(DESTINATION.y - m2.y, DESTINATION.x - m2.x);
+    const tol = 0.16;
+    const m1Ok = normalizeAngleDiff(m1.angle, targetM1) <= tol;
+    const m2Ok = normalizeAngleDiff(m2.angle, targetM2) <= tol;
+    return { m1Ok, m2Ok, valid: m1Ok && m2Ok };
+  }
   function initBgStars() {
-    bgStars.length = 0;
     for (let i = 0; i < 150; i++) {
       bgStars.push({
         x: Math.random() * LOGICAL_WIDTH,
@@ -185,6 +204,29 @@
   }
 
   function spawnTarget() {
+    if (seaLaneCooldown > 0) seaLaneCooldown = Math.max(0, seaLaneCooldown - dt);
+
+    // Check safe sea-lane alignment
+    const lane = getSeaLaneStatus();
+    if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
+      seaLaneAligned = true;
+      seaLaneCooldown = 2.0;
+      routeFixes += 1;
+      score += 250;
+      if (score > bestScore) bestScore = score;
+      spawnParticles(DESTINATION.x, DESTINATION.y, "#5cffb0", 26);
+      playHit(combo + 2);
+      if (routeFixes >= routeGoal) {
+        if (selectedLevel + 1 < LEVELS.length && unlockedLevel < selectedLevel + 1) {
+          unlockedLevel = selectedLevel + 1;
+        }
+        changeState(STATE.LEVEL_COMPLETE);
+        return;
+      }
+    } else if (!lane.valid) {
+      seaLaneAligned = false;
+    }
+
     const lvl = LEVELS[selectedLevel];
     const angle = MIN_ANGLE + 0.15 + Math.random() * (MAX_ANGLE - MIN_ANGLE - 0.3);
     const dist = 210 + Math.random() * 240;
@@ -224,6 +266,29 @@
   }
 
   function startGame() {
+    if (seaLaneCooldown > 0) seaLaneCooldown = Math.max(0, seaLaneCooldown - dt);
+
+    // Check safe sea-lane alignment
+    const lane = getSeaLaneStatus();
+    if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
+      seaLaneAligned = true;
+      seaLaneCooldown = 2.0;
+      routeFixes += 1;
+      score += 250;
+      if (score > bestScore) bestScore = score;
+      spawnParticles(DESTINATION.x, DESTINATION.y, "#5cffb0", 26);
+      playHit(combo + 2);
+      if (routeFixes >= routeGoal) {
+        if (selectedLevel + 1 < LEVELS.length && unlockedLevel < selectedLevel + 1) {
+          unlockedLevel = selectedLevel + 1;
+        }
+        changeState(STATE.LEVEL_COMPLETE);
+        return;
+      }
+    } else if (!lane.valid) {
+      seaLaneAligned = false;
+    }
+
     const lvl = LEVELS[selectedLevel];
     score = 0;
     combo = 0;
@@ -246,6 +311,29 @@
 
   function fireSextantPulse() {
     if (gameState !== STATE.PLAYING) return;
+
+    if (seaLaneCooldown > 0) seaLaneCooldown = Math.max(0, seaLaneCooldown - dt);
+
+    // Check safe sea-lane alignment
+    const lane = getSeaLaneStatus();
+    if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
+      seaLaneAligned = true;
+      seaLaneCooldown = 2.0;
+      routeFixes += 1;
+      score += 250;
+      if (score > bestScore) bestScore = score;
+      spawnParticles(DESTINATION.x, DESTINATION.y, "#5cffb0", 26);
+      playHit(combo + 2);
+      if (routeFixes >= routeGoal) {
+        if (selectedLevel + 1 < LEVELS.length && unlockedLevel < selectedLevel + 1) {
+          unlockedLevel = selectedLevel + 1;
+        }
+        changeState(STATE.LEVEL_COMPLETE);
+        return;
+      }
+    } else if (!lane.valid) {
+      seaLaneAligned = false;
+    }
 
     const lvl = LEVELS[selectedLevel];
     beamPulse = 1.0;
@@ -612,6 +700,29 @@
       return;
     }
 
+    if (seaLaneCooldown > 0) seaLaneCooldown = Math.max(0, seaLaneCooldown - dt);
+
+    // Check safe sea-lane alignment
+    const lane = getSeaLaneStatus();
+    if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
+      seaLaneAligned = true;
+      seaLaneCooldown = 2.0;
+      routeFixes += 1;
+      score += 250;
+      if (score > bestScore) bestScore = score;
+      spawnParticles(DESTINATION.x, DESTINATION.y, "#5cffb0", 26);
+      playHit(combo + 2);
+      if (routeFixes >= routeGoal) {
+        if (selectedLevel + 1 < LEVELS.length && unlockedLevel < selectedLevel + 1) {
+          unlockedLevel = selectedLevel + 1;
+        }
+        changeState(STATE.LEVEL_COMPLETE);
+        return;
+      }
+    } else if (!lane.valid) {
+      seaLaneAligned = false;
+    }
+
     const lvl = LEVELS[selectedLevel];
     fogIntensity = Math.min(0.75, fogIntensity + dt * 0.006);
 
@@ -841,6 +952,65 @@
     ctx.moveTo(0, HORIZON_Y);
     ctx.lineTo(LOGICAL_WIDTH, HORIZON_Y);
     ctx.stroke();
+  }
+
+  function drawSeaLaneSystem() {
+    const lhX = 165;
+    const lhTopY = 294;
+    const m1 = horizonMirrors[0];
+    const m2 = horizonMirrors[1];
+    const { m1Ok, m2Ok, valid } = getSeaLaneStatus();
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    // Segment 1: Lighthouse -> Mirror 1
+    ctx.strokeStyle = valid ? "rgba(92, 255, 176, 0.75)" : "rgba(123, 224, 255, 0.45)";
+    ctx.lineWidth = valid ? 5 : 3;
+    ctx.beginPath();
+    ctx.moveTo(lhX, lhTopY);
+    ctx.lineTo(m1.x, m1.y);
+    ctx.stroke();
+
+    // Segment 2: Mirror 1 -> Mirror 2
+    ctx.strokeStyle = m1Ok
+      ? valid
+        ? "rgba(92, 255, 176, 0.85)"
+        : "rgba(255, 216, 107, 0.65)"
+      : "rgba(255, 107, 107, 0.3)";
+    ctx.lineWidth = m1Ok ? 4 : 2;
+    ctx.beginPath();
+    ctx.moveTo(m1.x, m1.y);
+    ctx.lineTo(m2.x, m2.y);
+    ctx.stroke();
+
+    // Segment 3: Mirror 2 -> Destination
+    ctx.strokeStyle =
+      m1Ok && m2Ok ? "rgba(92, 255, 176, 0.9)" : "rgba(255, 107, 107, 0.3)";
+    ctx.lineWidth = m1Ok && m2Ok ? 5 : 2;
+    ctx.beginPath();
+    ctx.moveTo(m2.x, m2.y);
+    ctx.lineTo(DESTINATION.x, DESTINATION.y);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Destination Harbor Beacon
+    ctx.save();
+    ctx.translate(DESTINATION.x, DESTINATION.y);
+    ctx.fillStyle = valid ? "#5cffb0" : "#ff8e72";
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffd86b";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = valid ? "#5cffb0" : "#cde0f5";
+    ctx.font = "bold 12px system-ui, sans-serif";
+    ctx.fillText(valid ? "SAFE LANE" : "HARBOR", 0, -20);
+    ctx.restore();
   }
 
   function drawHorizonMirrors() {
@@ -1117,6 +1287,29 @@
   }
 
   function drawHUD() {
+    if (seaLaneCooldown > 0) seaLaneCooldown = Math.max(0, seaLaneCooldown - dt);
+
+    // Check safe sea-lane alignment
+    const lane = getSeaLaneStatus();
+    if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
+      seaLaneAligned = true;
+      seaLaneCooldown = 2.0;
+      routeFixes += 1;
+      score += 250;
+      if (score > bestScore) bestScore = score;
+      spawnParticles(DESTINATION.x, DESTINATION.y, "#5cffb0", 26);
+      playHit(combo + 2);
+      if (routeFixes >= routeGoal) {
+        if (selectedLevel + 1 < LEVELS.length && unlockedLevel < selectedLevel + 1) {
+          unlockedLevel = selectedLevel + 1;
+        }
+        changeState(STATE.LEVEL_COMPLETE);
+        return;
+      }
+    } else if (!lane.valid) {
+      seaLaneAligned = false;
+    }
+
     const lvl = LEVELS[selectedLevel];
     const mirrorDeg = (((armAngle - MIN_ANGLE) / (MAX_ANGLE - MIN_ANGLE)) * 120).toFixed(1);
     const routePct = Math.min(100, Math.round((routeFixes / routeGoal) * 100));
@@ -1258,6 +1451,7 @@
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     drawCoastalBackground();
+    drawSeaLaneSystem();
     drawHorizonMirrors();
 
     for (const m of horizonMirrors) {
