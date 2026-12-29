@@ -105,6 +105,13 @@
   let lighthouseFast = false;
   let lighthouseFlash = 0;
 
+  // Two interactive horizon mirrors connected to the lighthouse beacon system
+  const horizonMirrors = [
+    { id: 1, x: 410, y: HORIZON_Y - 22, angle: -0.45, radius: 28 },
+    { id: 2, x: 870, y: HORIZON_Y - 22, angle: -2.65, radius: 28 },
+  ];
+  let draggingMirror = null;
+
   const bgStars = [];
   const targets = [];
   const particles = [];
@@ -379,6 +386,14 @@
     pointer.x = pos.x;
     pointer.y = pos.y;
 
+    for (const m of horizonMirrors) {
+      if (Math.hypot(pos.x - m.x, pos.y - m.y) <= m.radius + 22) {
+        draggingMirror = m;
+        playClick();
+        return;
+      }
+    }
+
     const lhRect = { x: 140, y: 265, w: 50, h: 55 };
     if (isPointInRect(pos.x, pos.y, lhRect)) {
       lighthouseFast = !lighthouseFast;
@@ -387,9 +402,19 @@
       return;
     }
 
+    if (draggingMirror) {
+      draggingMirror.angle = Math.atan2(pos.y - draggingMirror.y, pos.x - draggingMirror.x);
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
+    const overMirror = horizonMirrors.some(
+      (m) => Math.hypot(pos.x - m.x, pos.y - m.y) <= m.radius + 22
+    );
+
     if (gameState === STATE.PLAYING) {
       const hoveredHud = getHudButtons().some((b) => isPointInRect(pos.x, pos.y, b));
-      if (!hoveredHud) {
+      if (!hoveredHud && !overMirror) {
         const dx = pos.x - SEXTANT_X;
         const dy = pos.y - SEXTANT_Y;
         if (dy < -10) {
@@ -397,10 +422,10 @@
           armAngle = Math.max(MIN_ANGLE, Math.min(MAX_ANGLE, angle));
         }
       }
-      canvas.style.cursor = hoveredHud ? "pointer" : "crosshair";
+      canvas.style.cursor = hoveredHud ? "pointer" : overMirror ? "grab" : "crosshair";
     } else {
       const hovered = getActiveButtons().some((b) => isPointInRect(pos.x, pos.y, b));
-      canvas.style.cursor = hovered ? "pointer" : "default";
+      canvas.style.cursor = hovered || overMirror ? "pointer" : "default";
     }
   });
 
@@ -408,6 +433,14 @@
     const pos = getCanvasCoords(e.clientX, e.clientY);
     pointer.x = pos.x;
     pointer.y = pos.y;
+
+    for (const m of horizonMirrors) {
+      if (Math.hypot(pos.x - m.x, pos.y - m.y) <= m.radius + 22) {
+        draggingMirror = m;
+        playClick();
+        return;
+      }
+    }
 
     const lhRect = { x: 140, y: 265, w: 50, h: 55 };
     if (isPointInRect(pos.x, pos.y, lhRect)) {
@@ -435,6 +468,10 @@
         break;
       }
     }
+  });
+
+  window.addEventListener("mouseup", () => {
+    draggingMirror = null;
   });
 
   function handleButtonAction(btn) {
@@ -473,7 +510,15 @@
       keys.right = true;
     } else if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
-      const lhRect = { x: 140, y: 265, w: 50, h: 55 };
+      for (const m of horizonMirrors) {
+      if (Math.hypot(pos.x - m.x, pos.y - m.y) <= m.radius + 22) {
+        draggingMirror = m;
+        playClick();
+        return;
+      }
+    }
+
+    const lhRect = { x: 140, y: 265, w: 50, h: 55 };
     if (isPointInRect(pos.x, pos.y, lhRect)) {
       lighthouseFast = !lighthouseFast;
       lighthouseFlash = 1.0;
@@ -780,6 +825,98 @@
     ctx.moveTo(0, HORIZON_Y);
     ctx.lineTo(LOGICAL_WIDTH, HORIZON_Y);
     ctx.stroke();
+  }
+
+  function drawHorizonMirrors() {
+    const lhX = 165;
+    const lhTopY = 290;
+
+    for (const m of horizonMirrors) {
+      // Optical link from lighthouse beacon to horizon mirror
+      ctx.save();
+      ctx.strokeStyle = "rgba(123, 224, 255, 0.22)";
+      ctx.setLineDash([6, 8]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(lhX, lhTopY + 4);
+      ctx.lineTo(m.x, m.y);
+      ctx.stroke();
+      ctx.restore();
+
+      // Reflected beacon ray from mirror
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.globalCompositeOperation = "lighter";
+      const rayLen = 280;
+      const rx = Math.cos(m.angle) * rayLen;
+      const ry = Math.sin(m.angle) * rayLen;
+      const rayGrad = ctx.createLinearGradient(0, 0, rx, ry);
+      rayGrad.addColorStop(0, "rgba(123, 224, 255, 0.55)");
+      rayGrad.addColorStop(1, "rgba(123, 224, 255, 0)");
+      ctx.strokeStyle = rayGrad;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.restore();
+
+      // Mirror housing & futuristic nautical glass
+      ctx.save();
+      ctx.translate(m.x, m.y);
+
+      // Angle indicator arc
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, m.radius + 10, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating mirror plate
+      ctx.save();
+      ctx.rotate(m.angle);
+      ctx.fillStyle = "#10243e";
+      ctx.strokeStyle = "#d4af37";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-8, -m.radius, 16, m.radius * 2, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Reflective cyan Fresnel surface
+      ctx.fillStyle = "#7be0ff";
+      ctx.fillRect(3, -m.radius + 4, 4, m.radius * 2 - 8);
+
+      // Rotation handle
+      const handleDist = m.radius + 16;
+      ctx.strokeStyle = "#ffd86b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(handleDist, 0);
+      ctx.stroke();
+
+      ctx.fillStyle = draggingMirror === m ? "#ffffff" : "#ffd86b";
+      ctx.beginPath();
+      ctx.arc(handleDist, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Angle readout label
+      const deg = Math.round((m.angle * 180) / Math.PI);
+      ctx.fillStyle = "rgba(6, 14, 28, 0.85)";
+      ctx.fillRect(-34, m.radius + 16, 68, 22);
+      ctx.strokeStyle = "rgba(123, 224, 255, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-34, m.radius + 16, 68, 22);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#7be0ff";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.fillText(`M${m.id}: ${deg}°`, 0, m.radius + 31);
+
+      ctx.restore();
+    }
   }
 
   function drawSextant() {
@@ -1100,6 +1237,15 @@
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     drawCoastalBackground();
+    drawHorizonMirrors();
+
+    for (const m of horizonMirrors) {
+      if (Math.hypot(pos.x - m.x, pos.y - m.y) <= m.radius + 22) {
+        draggingMirror = m;
+        playClick();
+        return;
+      }
+    }
 
     const lhRect = { x: 140, y: 265, w: 50, h: 55 };
     if (isPointInRect(pos.x, pos.y, lhRect)) {
