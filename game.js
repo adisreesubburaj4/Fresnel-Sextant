@@ -10,32 +10,65 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
-  // Ensure logical resolution is 1280x720
   canvas.width = LOGICAL_WIDTH;
   canvas.height = LOGICAL_HEIGHT;
 
-  // Game state
+  // Game states
   const STATE = {
-    TITLE: "title",
+    MENU: "menu",
+    INSTRUCTIONS: "instructions",
+    LEVELS: "levels",
     PLAYING: "playing",
     GAME_OVER: "gameover",
   };
 
-  let gameState = STATE.TITLE;
+  // Level definitions
+  const LEVELS = [
+    {
+      id: 0,
+      name: "Calm Harbor",
+      desc: "Gentle skies • Wide tolerance • 60s",
+      duration: 60,
+      tolerance: 0.1,
+      targetLife: 8.5,
+      maxTargets: 3,
+    },
+    {
+      id: 1,
+      name: "Starlit Reef",
+      desc: "Faster stars • Standard tolerance • 55s",
+      duration: 55,
+      tolerance: 0.08,
+      targetLife: 6.5,
+      maxTargets: 4,
+    },
+    {
+      id: 2,
+      name: "Tempest Cape",
+      desc: "Stormy pace • Precision optics • 50s",
+      duration: 50,
+      tolerance: 0.06,
+      targetLife: 5.0,
+      maxTargets: 4,
+    },
+  ];
+
+  let gameState = STATE.MENU;
+  let selectedLevel = 0;
+  let soundEnabled = true;
   let lastTime = 0;
   let elapsedTime = 0;
 
+  // Pointer state
+  const pointer = { x: 0, y: 0 };
+
   // Player / Sextant state
-  let armAngle = -Math.PI / 2; // Straight up
+  let armAngle = -Math.PI / 2;
   const MIN_ANGLE = -Math.PI + 0.18;
   const MAX_ANGLE = -0.18;
-  const KEY_ROTATE_SPEED = 1.85; // radians per second
+  const KEY_ROTATE_SPEED = 1.9;
 
-  // Input state
-  const keys = {
-    left: false,
-    right: false,
-  };
+  const keys = { left: false, right: false };
 
   // Gameplay metrics
   let score = 0;
@@ -45,32 +78,81 @@
   let flashAlpha = 0;
   let beamPulse = 0;
 
-  // Background stars & targets
   const bgStars = [];
   const targets = [];
   const particles = [];
 
+  // Web Audio API synthesizer (no external assets needed)
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (!soundEnabled) return null;
+    if (!audioCtx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (AudioContext) {
+        audioCtx = new AudioContext();
+      }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration, type = "sine", volume = 0.12) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ac.currentTime);
+    gain.gain.setValueAtTime(volume, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + duration);
+  }
+
+  function playClick() {
+    playTone(520, 0.08, "triangle", 0.1);
+  }
+
+  function playPulse() {
+    playTone(320, 0.12, "sine", 0.08);
+  }
+
+  function playHit(currentCombo) {
+    const base = 440 + Math.min(currentCombo, 8) * 55;
+    playTone(base, 0.18, "sine", 0.14);
+    setTimeout(() => playTone(base * 1.5, 0.2, "triangle", 0.1), 60);
+  }
+
+  function playMiss() {
+    playTone(180, 0.18, "sawtooth", 0.06);
+  }
+
   function initBgStars() {
     bgStars.length = 0;
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 150; i++) {
       bgStars.push({
         x: Math.random() * LOGICAL_WIDTH,
-        y: Math.random() * (HORIZON_Y - 30),
-        r: Math.random() * 1.6 + 0.4,
+        y: Math.random() * (HORIZON_Y - 35),
+        r: Math.random() * 1.7 + 0.4,
         phase: Math.random() * Math.PI * 2,
-        speed: Math.random() * 2 + 1,
+        speed: Math.random() * 2.2 + 0.8,
       });
     }
   }
 
   function spawnTarget() {
+    const lvl = LEVELS[selectedLevel];
     const angle = MIN_ANGLE + 0.15 + Math.random() * (MAX_ANGLE - MIN_ANGLE - 0.3);
     const dist = 210 + Math.random() * 240;
     const x = SEXTANT_X + Math.cos(angle) * dist;
     const y = SEXTANT_Y + Math.sin(angle) * dist;
 
-    // Keep within sky bounds
-    if (y < 60 || y > HORIZON_Y - 70 || x < 80 || x > LOGICAL_WIDTH - 80) {
+    if (y < 70 || y > HORIZON_Y - 75 || x < 90 || x > LOGICAL_WIDTH - 90) {
       return spawnTarget();
     }
 
@@ -79,14 +161,13 @@
       y,
       angle,
       dist,
-      radius: 14,
-      life: 7.5,
-      maxLife: 7.5,
+      life: lvl.targetLife,
+      maxLife: lvl.targetLife,
       pulse: Math.random() * Math.PI * 2,
     });
   }
 
-  function spawnParticles(x, y, color, count = 18) {
+  function spawnParticles(x, y, color, count = 20) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 60 + Math.random() * 180;
@@ -103,17 +184,18 @@
     }
   }
 
-  function resetGame() {
+  function startGame() {
+    const lvl = LEVELS[selectedLevel];
     score = 0;
     combo = 0;
-    timeRemaining = 60;
+    timeRemaining = lvl.duration;
     armAngle = -Math.PI / 2;
     targets.length = 0;
     particles.length = 0;
     flashAlpha = 0;
     beamPulse = 0;
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < lvl.maxTargets; i++) {
       spawnTarget();
     }
     gameState = STATE.PLAYING;
@@ -122,14 +204,13 @@
   function fireSextantPulse() {
     if (gameState !== STATE.PLAYING) return;
 
+    const lvl = LEVELS[selectedLevel];
     beamPulse = 1.0;
-    const tolerance = 0.085; // ~4.8 degrees
     let hitIndex = -1;
 
     for (let i = 0; i < targets.length; i++) {
       const t = targets[i];
-      const diff = Math.abs(armAngle - t.angle);
-      if (diff <= tolerance) {
+      if (Math.abs(armAngle - t.angle) <= lvl.tolerance) {
         hitIndex = i;
         break;
       }
@@ -138,49 +219,147 @@
     if (hitIndex !== -1) {
       const hit = targets[hitIndex];
       combo += 1;
-      const points = 100 * combo;
-      score += points;
+      score += 100 * combo;
       if (score > bestScore) bestScore = score;
-      timeRemaining = Math.min(60, timeRemaining + 1.5);
-      flashAlpha = 0.25;
+      timeRemaining = Math.min(lvl.duration, timeRemaining + 1.5);
+      flashAlpha = 0.22;
       spawnParticles(hit.x, hit.y, "#ffd86b", 24);
+      playHit(combo);
       targets.splice(hitIndex, 1);
       spawnTarget();
     } else {
       combo = 0;
+      playPulse();
     }
   }
 
-  // Convert client pointer coordinates to logical 1280x720 canvas coordinates
+  // UI Button definitions per state
+  function getMenuButtons() {
+    const cx = LOGICAL_WIDTH / 2;
+    const w = 300;
+    const h = 54;
+    return [
+      { id: "play", label: "PLAY", x: cx - w / 2, y: 290, w, h, primary: true },
+      { id: "levels", label: `LEVEL: ${LEVELS[selectedLevel].name.toUpperCase()}`, x: cx - w / 2, y: 360, w, h },
+      { id: "instructions", label: "INSTRUCTIONS", x: cx - w / 2, y: 430, w, h },
+      { id: "sound", label: `SOUND: ${soundEnabled ? "ON" : "OFF"}`, x: cx - w / 2, y: 500, w, h },
+    ];
+  }
+
+  function getBackButton() {
+    return { id: "back", label: "BACK TO MENU", x: LOGICAL_WIDTH / 2 - 140, y: 560, w: 280, h: 52, primary: true };
+  }
+
+  function getLevelButtons() {
+    const btns = [];
+    const w = 520;
+    const h = 76;
+    const x = LOGICAL_WIDTH / 2 - w / 2;
+    LEVELS.forEach((lvl, idx) => {
+      btns.push({
+        id: `level_${idx}`,
+        levelIndex: idx,
+        label: `${idx + 1}. ${lvl.name.toUpperCase()}`,
+        sub: lvl.desc,
+        x,
+        y: 230 + idx * 96,
+        w,
+        h,
+        selected: selectedLevel === idx,
+      });
+    });
+    btns.push(getBackButton());
+    return btns;
+  }
+
+  function getGameOverButtons() {
+    const cx = LOGICAL_WIDTH / 2;
+    return [
+      { id: "retry", label: "SAIL AGAIN", x: cx - 230, y: 450, w: 210, h: 52, primary: true },
+      { id: "menu", label: "MAIN MENU", x: cx + 20, y: 450, w: 210, h: 52 },
+    ];
+  }
+
+  function getActiveButtons() {
+    if (gameState === STATE.MENU) return getMenuButtons();
+    if (gameState === STATE.INSTRUCTIONS) return [getBackButton()];
+    if (gameState === STATE.LEVELS) return getLevelButtons();
+    if (gameState === STATE.GAME_OVER) return getGameOverButtons();
+    return [];
+  }
+
+  function isPointInRect(px, py, r) {
+    return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+  }
+
   function getCanvasCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const scaleX = LOGICAL_WIDTH / rect.width;
-    const scaleY = LOGICAL_HEIGHT / rect.height;
     return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY,
+      x: (clientX - rect.left) * (LOGICAL_WIDTH / rect.width),
+      y: (clientY - rect.top) * (LOGICAL_HEIGHT / rect.height),
     };
   }
 
   // Event Listeners
   canvas.addEventListener("mousemove", (e) => {
-    if (gameState !== STATE.PLAYING) return;
     const pos = getCanvasCoords(e.clientX, e.clientY);
-    const dx = pos.x - SEXTANT_X;
-    const dy = pos.y - SEXTANT_Y;
-    if (dy < -10) {
-      const angle = Math.atan2(dy, dx);
-      armAngle = Math.max(MIN_ANGLE, Math.min(MAX_ANGLE, angle));
+    pointer.x = pos.x;
+    pointer.y = pos.y;
+
+    if (gameState === STATE.PLAYING) {
+      const dx = pos.x - SEXTANT_X;
+      const dy = pos.y - SEXTANT_Y;
+      if (dy < -10) {
+        const angle = Math.atan2(dy, dx);
+        armAngle = Math.max(MIN_ANGLE, Math.min(MAX_ANGLE, angle));
+      }
+      canvas.style.cursor = "crosshair";
+    } else {
+      const hovered = getActiveButtons().some((b) => isPointInRect(pos.x, pos.y, b));
+      canvas.style.cursor = hovered ? "pointer" : "default";
     }
   });
 
-  canvas.addEventListener("mousedown", () => {
-    if (gameState === STATE.TITLE || gameState === STATE.GAME_OVER) {
-      resetGame();
-    } else if (gameState === STATE.PLAYING) {
+  canvas.addEventListener("mousedown", (e) => {
+    const pos = getCanvasCoords(e.clientX, e.clientY);
+    pointer.x = pos.x;
+    pointer.y = pos.y;
+
+    if (gameState === STATE.PLAYING) {
       fireSextantPulse();
+      return;
+    }
+
+    const buttons = getActiveButtons();
+    for (const b of buttons) {
+      if (isPointInRect(pos.x, pos.y, b)) {
+        handleButtonAction(b);
+        break;
+      }
     }
   });
+
+  function handleButtonAction(btn) {
+    if (btn.id === "sound") {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled) playClick();
+      return;
+    }
+
+    playClick();
+
+    if (btn.id === "play" || btn.id === "retry") {
+      startGame();
+    } else if (btn.id === "instructions") {
+      gameState = STATE.INSTRUCTIONS;
+    } else if (btn.id === "levels") {
+      gameState = STATE.LEVELS;
+    } else if (btn.id === "back" || btn.id === "menu") {
+      gameState = STATE.MENU;
+    } else if (btn.id.startsWith("level_")) {
+      selectedLevel = btn.levelIndex;
+    }
+  }
 
   window.addEventListener("keydown", (e) => {
     if (e.code === "ArrowLeft" || e.code === "KeyA") {
@@ -189,10 +368,19 @@
       keys.right = true;
     } else if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
-      if (gameState === STATE.TITLE || gameState === STATE.GAME_OVER) {
-        resetGame();
-      } else if (gameState === STATE.PLAYING) {
+      if (gameState === STATE.PLAYING) {
         fireSextantPulse();
+      } else if (gameState === STATE.MENU) {
+        playClick();
+        startGame();
+      } else if (gameState === STATE.GAME_OVER) {
+        playClick();
+        startGame();
+      }
+    } else if (e.code === "Escape") {
+      if (gameState === STATE.INSTRUCTIONS || gameState === STATE.LEVELS || gameState === STATE.GAME_OVER) {
+        playClick();
+        gameState = STATE.MENU;
       }
     }
   });
@@ -209,43 +397,31 @@
   function update(dt) {
     elapsedTime += dt;
 
-    if (flashAlpha > 0) {
-      flashAlpha = Math.max(0, flashAlpha - dt * 1.2);
-    }
-    if (beamPulse > 0) {
-      beamPulse = Math.max(0, beamPulse - dt * 3.5);
-    }
+    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.2);
+    if (beamPulse > 0) beamPulse = Math.max(0, beamPulse - dt * 3.5);
 
-    // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= dt;
-      if (p.life <= 0) {
-        particles.splice(i, 1);
-      }
+      if (p.life <= 0) particles.splice(i, 1);
     }
 
     if (gameState !== STATE.PLAYING) return;
 
-    // Keyboard rotation
-    if (keys.left) {
-      armAngle = Math.max(MIN_ANGLE, armAngle - KEY_ROTATE_SPEED * dt);
-    }
-    if (keys.right) {
-      armAngle = Math.min(MAX_ANGLE, armAngle + KEY_ROTATE_SPEED * dt);
-    }
+    if (keys.left) armAngle = Math.max(MIN_ANGLE, armAngle - KEY_ROTATE_SPEED * dt);
+    if (keys.right) armAngle = Math.min(MAX_ANGLE, armAngle + KEY_ROTATE_SPEED * dt);
 
-    // Timer
     timeRemaining -= dt;
     if (timeRemaining <= 0) {
       timeRemaining = 0;
+      playMiss();
       gameState = STATE.GAME_OVER;
       return;
     }
 
-    // Update targets
+    const lvl = LEVELS[selectedLevel];
     for (let i = targets.length - 1; i >= 0; i--) {
       const t = targets[i];
       t.life -= dt;
@@ -257,39 +433,110 @@
       }
     }
 
-    while (targets.length < 3) {
+    while (targets.length < lvl.maxTargets) {
       spawnTarget();
     }
   }
 
-  // Render helpers
-  function drawSkyAndOcean() {
-    // Night sky gradient
+  // Background: Coastal Lighthouse, Animated Beams, Stars & Ocean
+  function drawCoastalBackground() {
+    // Night sky
     const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);
-    skyGrad.addColorStop(0, "#040814");
-    skyGrad.addColorStop(0.6, "#0b1a36");
-    skyGrad.addColorStop(1, "#16335b");
+    skyGrad.addColorStop(0, "#030712");
+    skyGrad.addColorStop(0.55, "#0a1936");
+    skyGrad.addColorStop(1, "#183b66");
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, HORIZON_Y);
 
-    // Twinkling background stars
+    // Twinkling stars
     for (const s of bgStars) {
-      const alpha = 0.35 + 0.65 * Math.abs(Math.sin(elapsedTime * s.speed + s.phase));
-      ctx.fillStyle = `rgba(220, 235, 255, ${alpha.toFixed(2)})`;
+      const alpha = 0.3 + 0.7 * Math.abs(Math.sin(elapsedTime * s.speed + s.phase));
+      ctx.fillStyle = `rgba(225, 240, 255, ${alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    // Lighthouse coordinates (left coastal cliff)
+    const lhX = 165;
+    const lhTopY = 295;
+
+    // Animated rotating Fresnel lighthouse beams
+    ctx.save();
+    ctx.translate(lhX, lhTopY);
+    const sweep = Math.sin(elapsedTime * 0.65) * 0.55;
+    for (const dir of [sweep, sweep + Math.PI]) {
+      const beamLen = 1150;
+      const spread = 0.14;
+      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, beamLen);
+      grad.addColorStop(0, "rgba(255, 232, 145, 0.34)");
+      grad.addColorStop(0.45, "rgba(255, 220, 120, 0.10)");
+      grad.addColorStop(1, "rgba(120, 200, 255, 0)");
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, beamLen, dir - spread, dir + spread);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Rocky coastal cliff
+    ctx.fillStyle = "#091322";
+    ctx.beginPath();
+    ctx.moveTo(0, HORIZON_Y);
+    ctx.lineTo(0, HORIZON_Y - 75);
+    ctx.lineTo(95, HORIZON_Y - 95);
+    ctx.lineTo(220, HORIZON_Y - 82);
+    ctx.lineTo(295, HORIZON_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lighthouse tower
+    ctx.fillStyle = "#d9e2ec";
+    ctx.beginPath();
+    ctx.moveTo(lhX - 22, HORIZON_Y - 86);
+    ctx.lineTo(lhX - 14, lhTopY + 22);
+    ctx.lineTo(lhX + 14, lhTopY + 22);
+    ctx.lineTo(lhX + 22, HORIZON_Y - 86);
+    ctx.closePath();
+    ctx.fill();
+
+    // Red maritime stripe
+    ctx.fillStyle = "#c93b3b";
+    ctx.beginPath();
+    ctx.moveTo(lhX - 18, lhTopY + 95);
+    ctx.lineTo(lhX - 16, lhTopY + 55);
+    ctx.lineTo(lhX + 16, lhTopY + 55);
+    ctx.lineTo(lhX + 18, lhTopY + 95);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lantern room & Fresnel glow
+    ctx.fillStyle = "#1b2838";
+    ctx.fillRect(lhX - 17, lhTopY + 14, 34, 10);
+    ctx.fillStyle = "#ffe58f";
+    ctx.fillRect(lhX - 11, lhTopY - 6, 22, 20);
+
+    // Lighthouse cap
+    ctx.fillStyle = "#1b2838";
+    ctx.beginPath();
+    ctx.moveTo(lhX - 16, lhTopY - 6);
+    ctx.lineTo(lhX, lhTopY - 24);
+    ctx.lineTo(lhX + 16, lhTopY - 6);
+    ctx.closePath();
+    ctx.fill();
+
     // Ocean gradient
     const seaGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, LOGICAL_HEIGHT);
-    seaGrad.addColorStop(0, "#0b223d");
+    seaGrad.addColorStop(0, "#0b2442");
     seaGrad.addColorStop(1, "#030914");
     ctx.fillStyle = seaGrad;
     ctx.fillRect(0, HORIZON_Y, LOGICAL_WIDTH, LOGICAL_HEIGHT - HORIZON_Y);
 
     // Animated ocean waves
-    ctx.strokeStyle = "rgba(120, 190, 255, 0.16)";
+    ctx.strokeStyle = "rgba(130, 200, 255, 0.2)";
     ctx.lineWidth = 2;
     for (let row = 0; row < 4; row++) {
       const baseY = HORIZON_Y + 24 + row * 32;
@@ -315,19 +562,16 @@
     ctx.save();
     ctx.translate(SEXTANT_X, SEXTANT_Y);
 
-    // Brass arc
     ctx.strokeStyle = "#d4af37";
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.arc(0, 0, 88, MIN_ANGLE, MAX_ANGLE);
     ctx.stroke();
 
-    // Degree tick marks
     ctx.strokeStyle = "rgba(255, 225, 130, 0.65)";
     ctx.lineWidth = 1.5;
-    const steps = 12;
-    for (let i = 0; i <= steps; i++) {
-      const a = MIN_ANGLE + (i / steps) * (MAX_ANGLE - MIN_ANGLE);
+    for (let i = 0; i <= 12; i++) {
+      const a = MIN_ANGLE + (i / 12) * (MAX_ANGLE - MIN_ANGLE);
       const r1 = 80;
       const r2 = i % 3 === 0 ? 96 : 90;
       ctx.beginPath();
@@ -336,11 +580,9 @@
       ctx.stroke();
     }
 
-    // Optical Fresnel beam
     const beamLen = 680;
     const bx = Math.cos(armAngle) * beamLen;
     const by = Math.sin(armAngle) * beamLen;
-
     const beamGrad = ctx.createLinearGradient(0, 0, bx, by);
     const baseAlpha = 0.28 + beamPulse * 0.55;
     beamGrad.addColorStop(0, `rgba(255, 224, 120, ${baseAlpha})`);
@@ -353,7 +595,6 @@
     ctx.lineTo(bx, by);
     ctx.stroke();
 
-    // Index arm
     ctx.strokeStyle = "#f0c95c";
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -361,12 +602,10 @@
     ctx.lineTo(Math.cos(armAngle) * 105, Math.sin(armAngle) * 105);
     ctx.stroke();
 
-    // Fresnel lens core
     ctx.fillStyle = "#7be0ff";
     ctx.beginPath();
     ctx.arc(0, 0, 12, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.strokeStyle = "#d4af37";
     ctx.lineWidth = 3;
     ctx.stroke();
@@ -378,15 +617,12 @@
     for (const t of targets) {
       const lifeRatio = Math.max(0, t.life / t.maxLife);
       const glow = 16 + Math.sin(t.pulse) * 4;
-
-      // Outer ring
       ctx.strokeStyle = `rgba(123, 224, 255, ${(0.4 + 0.4 * lifeRatio).toFixed(2)})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(t.x, t.y, glow, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Inner star
       ctx.fillStyle = "#ffe27a";
       ctx.beginPath();
       ctx.arc(t.x, t.y, 6, 0, Math.PI * 2);
@@ -396,8 +632,7 @@
 
   function drawParticles() {
     for (const p of particles) {
-      const alpha = Math.max(0, p.life / p.maxLife);
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -406,12 +641,105 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawButton(btn) {
+    const hovered = isPointInRect(pointer.x, pointer.y, btn);
+    ctx.save();
+
+    if (btn.selected) {
+      ctx.fillStyle = hovered ? "rgba(212, 175, 55, 0.35)" : "rgba(212, 175, 55, 0.22)";
+      ctx.strokeStyle = "#ffd86b";
+    } else if (btn.primary) {
+      ctx.fillStyle = hovered ? "rgba(212, 175, 55, 0.95)" : "rgba(212, 175, 55, 0.82)";
+      ctx.strokeStyle = "#ffe999";
+    } else {
+      ctx.fillStyle = hovered ? "rgba(24, 52, 92, 0.9)" : "rgba(10, 24, 48, 0.78)";
+      ctx.strokeStyle = hovered ? "#7be0ff" : "rgba(212, 175, 55, 0.45)";
+    }
+
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = btn.primary ? "#071121" : "#e8eef7";
+    ctx.font = "bold 20px system-ui, sans-serif";
+    const textY = btn.sub ? btn.y + 30 : btn.y + btn.h / 2 + 7;
+    ctx.fillText(btn.label, btn.x + btn.w / 2, textY);
+
+    if (btn.sub) {
+      ctx.fillStyle = "#a9c7e8";
+      ctx.font = "15px system-ui, sans-serif";
+      ctx.fillText(btn.sub, btn.x + btn.w / 2, btn.y + 56);
+    }
+
+    ctx.restore();
+  }
+
+  function drawMainMenu() {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd86b";
+    ctx.font = "bold 64px system-ui, sans-serif";
+    ctx.fillText("FRESNEL SEXTANT", LOGICAL_WIDTH / 2, 185);
+
+    ctx.fillStyle = "#a9c7e8";
+    ctx.font = "20px system-ui, sans-serif";
+    ctx.fillText("Celestial Optics & Maritime Navigation", LOGICAL_WIDTH / 2, 230);
+
+    for (const btn of getMenuButtons()) {
+      drawButton(btn);
+    }
+  }
+
+  function drawInstructions() {
+    ctx.fillStyle = "rgba(6, 14, 28, 0.84)";
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(260, 140, 760, 380, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd86b";
+    ctx.font = "bold 36px system-ui, sans-serif";
+    ctx.fillText("INSTRUCTIONS", LOGICAL_WIDTH / 2, 205);
+
+    const lines = [
+      "1. Move your Mouse (or press A / D, Left / Right) to aim the Sextant arm.",
+      "2. Align the golden Fresnel beam with glowing celestial stars.",
+      "3. Click or press Space to lock a celestial fix and build your combo.",
+      "4. Each fix adds +1.5s to your voyage timer. Don't let time run out!",
+    ];
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#d9e8f7";
+    ctx.font = "20px system-ui, sans-serif";
+    lines.forEach((line, i) => {
+      ctx.fillText(line, 310, 275 + i * 52);
+    });
+
+    drawButton(getBackButton());
+  }
+
+  function drawLevelSelection() {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd86b";
+    ctx.font = "bold 42px system-ui, sans-serif";
+    ctx.fillText("SELECT VOYAGE", LOGICAL_WIDTH / 2, 175);
+
+    for (const btn of getLevelButtons()) {
+      drawButton(btn);
+    }
+  }
+
   function drawHUD() {
     ctx.fillStyle = "rgba(8, 16, 32, 0.72)";
-    ctx.fillRect(20, 20, 240, 84);
+    ctx.fillRect(20, 20, 250, 84);
     ctx.strokeStyle = "rgba(212, 175, 55, 0.4)";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(20, 20, 240, 84);
+    ctx.strokeRect(20, 20, 250, 84);
 
     ctx.fillStyle = "#e8eef7";
     ctx.font = "bold 22px system-ui, sans-serif";
@@ -422,7 +750,6 @@
     ctx.font = "16px system-ui, sans-serif";
     ctx.fillText(`COMBO: x${combo}`, 36, 82);
 
-    // Timer box
     ctx.fillStyle = "rgba(8, 16, 32, 0.72)";
     ctx.fillRect(LOGICAL_WIDTH - 200, 20, 180, 56);
     ctx.strokeStyle = "rgba(212, 175, 55, 0.4)";
@@ -434,70 +761,59 @@
     ctx.fillText(`${Math.ceil(timeRemaining)}s`, LOGICAL_WIDTH - 110, 56);
   }
 
-  function drawOverlay(title, subtitle, prompt) {
-    ctx.fillStyle = "rgba(4, 9, 20, 0.76)";
+  function drawGameOver() {
+    ctx.fillStyle = "rgba(4, 9, 20, 0.78)";
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     ctx.textAlign = "center";
     ctx.fillStyle = "#ffd86b";
-    ctx.font = "bold 56px system-ui, sans-serif";
-    ctx.fillText(title, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 50);
+    ctx.font = "bold 54px system-ui, sans-serif";
+    ctx.fillText("VOYAGE COMPLETE", LOGICAL_WIDTH / 2, 290);
 
     ctx.fillStyle = "#cde0f5";
-    ctx.font = "22px system-ui, sans-serif";
-    ctx.fillText(subtitle, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 6);
+    ctx.font = "24px system-ui, sans-serif";
+    ctx.fillText(`Final Score: ${score}   •   Best: ${bestScore}`, LOGICAL_WIDTH / 2, 355);
 
-    ctx.fillStyle = "#7be0ff";
-    ctx.font = "bold 20px system-ui, sans-serif";
-    ctx.fillText(prompt, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 64);
+    for (const btn of getGameOverButtons()) {
+      drawButton(btn);
+    }
   }
 
   function render() {
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    drawSkyAndOcean();
-    drawTargets();
-    drawSextant();
-    drawParticles();
-
-    if (flashAlpha > 0) {
-      ctx.fillStyle = `rgba(255, 230, 140, ${flashAlpha})`;
-      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-    }
+    drawCoastalBackground();
 
     if (gameState === STATE.PLAYING) {
+      drawTargets();
+      drawSextant();
+      drawParticles();
+      if (flashAlpha > 0) {
+        ctx.fillStyle = `rgba(255, 230, 140, ${flashAlpha})`;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      }
       drawHUD();
-    } else if (gameState === STATE.TITLE) {
-      drawOverlay(
-        "FRESNEL SEXTANT",
-        "Aim with Mouse or A/D • Click or Space to Lock Celestial Fixes",
-        "Click or Press Space to Set Sail"
-      );
+    } else if (gameState === STATE.MENU) {
+      drawMainMenu();
+    } else if (gameState === STATE.INSTRUCTIONS) {
+      drawInstructions();
+    } else if (gameState === STATE.LEVELS) {
+      drawLevelSelection();
     } else if (gameState === STATE.GAME_OVER) {
-      drawOverlay(
-        "VOYAGE COMPLETE",
-        `Final Score: ${score}   •   Best: ${bestScore}`,
-        "Click or Press Space to Sail Again"
-      );
+      drawGameOver();
     }
   }
 
-  // Smooth requestAnimationFrame game loop
   function gameLoop(timestamp) {
     if (!lastTime) lastTime = timestamp;
-    const rawDt = (timestamp - lastTime) / 1000;
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
-
-    // Clamp delta time to prevent large jumps when tab is inactive
-    const dt = Math.min(rawDt, 0.05);
 
     update(dt);
     render();
-
     requestAnimationFrame(gameLoop);
   }
 
-  // Initialize and start
   initBgStars();
   requestAnimationFrame(gameLoop);
 })();
