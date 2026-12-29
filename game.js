@@ -19,6 +19,7 @@
     INSTRUCTIONS: "instructions",
     LEVELS: "levels",
     PLAYING: "playing",
+    PAUSED: "paused",
     GAME_OVER: "gameover",
   };
 
@@ -75,6 +76,10 @@
   let combo = 0;
   let bestScore = 0;
   let timeRemaining = 60;
+  let lives = 3;
+  let routeFixes = 0;
+  let routeGoal = 10;
+  let fogIntensity = 0.15;
   let flashAlpha = 0;
   let beamPulse = 0;
 
@@ -189,6 +194,10 @@
     score = 0;
     combo = 0;
     timeRemaining = lvl.duration;
+    lives = 3;
+    routeFixes = 0;
+    routeGoal = 8 + selectedLevel * 4;
+    fogIntensity = 0.12 + selectedLevel * 0.12;
     armAngle = -Math.PI / 2;
     targets.length = 0;
     particles.length = 0;
@@ -219,14 +228,20 @@
     if (hitIndex !== -1) {
       const hit = targets[hitIndex];
       combo += 1;
+      routeFixes += 1;
       score += 100 * combo;
       if (score > bestScore) bestScore = score;
       timeRemaining = Math.min(lvl.duration, timeRemaining + 1.5);
+      fogIntensity = Math.max(0.08, fogIntensity - 0.03);
       flashAlpha = 0.22;
       spawnParticles(hit.x, hit.y, "#ffd86b", 24);
       playHit(combo);
       targets.splice(hitIndex, 1);
       spawnTarget();
+
+      if (routeFixes >= routeGoal) {
+        gameState = STATE.GAME_OVER;
+      }
     } else {
       combo = 0;
       playPulse();
@@ -272,6 +287,22 @@
     return btns;
   }
 
+  function getHudButtons() {
+    return [
+      { id: "pause", label: "PAUSE", x: LOGICAL_WIDTH - 220, y: 18, w: 94, h: 36 },
+      { id: "restart", label: "RESTART", x: LOGICAL_WIDTH - 116, y: 18, w: 98, h: 36 },
+    ];
+  }
+
+  function getPausedButtons() {
+    const cx = LOGICAL_WIDTH / 2;
+    return [
+      { id: "resume", label: "RESUME", x: cx - 130, y: 310, w: 260, h: 52, primary: true },
+      { id: "restart", label: "RESTART VOYAGE", x: cx - 130, y: 378, w: 260, h: 52 },
+      { id: "menu", label: "MAIN MENU", x: cx - 130, y: 446, w: 260, h: 52 },
+    ];
+  }
+
   function getGameOverButtons() {
     const cx = LOGICAL_WIDTH / 2;
     return [
@@ -284,6 +315,8 @@
     if (gameState === STATE.MENU) return getMenuButtons();
     if (gameState === STATE.INSTRUCTIONS) return [getBackButton()];
     if (gameState === STATE.LEVELS) return getLevelButtons();
+    if (gameState === STATE.PLAYING) return getHudButtons();
+    if (gameState === STATE.PAUSED) return getPausedButtons();
     if (gameState === STATE.GAME_OVER) return getGameOverButtons();
     return [];
   }
@@ -307,13 +340,16 @@
     pointer.y = pos.y;
 
     if (gameState === STATE.PLAYING) {
-      const dx = pos.x - SEXTANT_X;
-      const dy = pos.y - SEXTANT_Y;
-      if (dy < -10) {
-        const angle = Math.atan2(dy, dx);
-        armAngle = Math.max(MIN_ANGLE, Math.min(MAX_ANGLE, angle));
+      const hoveredHud = getHudButtons().some((b) => isPointInRect(pos.x, pos.y, b));
+      if (!hoveredHud) {
+        const dx = pos.x - SEXTANT_X;
+        const dy = pos.y - SEXTANT_Y;
+        if (dy < -10) {
+          const angle = Math.atan2(dy, dx);
+          armAngle = Math.max(MIN_ANGLE, Math.min(MAX_ANGLE, angle));
+        }
       }
-      canvas.style.cursor = "crosshair";
+      canvas.style.cursor = hoveredHud ? "pointer" : "crosshair";
     } else {
       const hovered = getActiveButtons().some((b) => isPointInRect(pos.x, pos.y, b));
       canvas.style.cursor = hovered ? "pointer" : "default";
@@ -326,6 +362,12 @@
     pointer.y = pos.y;
 
     if (gameState === STATE.PLAYING) {
+      for (const b of getHudButtons()) {
+        if (isPointInRect(pos.x, pos.y, b)) {
+          handleButtonAction(b);
+          return;
+        }
+      }
       fireSextantPulse();
       return;
     }
@@ -348,8 +390,12 @@
 
     playClick();
 
-    if (btn.id === "play" || btn.id === "retry") {
+    if (btn.id === "play" || btn.id === "retry" || btn.id === "restart") {
       startGame();
+    } else if (btn.id === "pause") {
+      gameState = STATE.PAUSED;
+    } else if (btn.id === "resume") {
+      gameState = STATE.PLAYING;
     } else if (btn.id === "instructions") {
       gameState = STATE.INSTRUCTIONS;
     } else if (btn.id === "levels") {
@@ -422,6 +468,8 @@
     }
 
     const lvl = LEVELS[selectedLevel];
+    fogIntensity = Math.min(0.75, fogIntensity + dt * 0.006);
+
     for (let i = targets.length - 1; i >= 0; i--) {
       const t = targets[i];
       t.life -= dt;
@@ -429,6 +477,13 @@
       if (t.life <= 0) {
         targets.splice(i, 1);
         combo = 0;
+        lives -= 1;
+        playMiss();
+        if (lives <= 0) {
+          lives = 0;
+          gameState = STATE.GAME_OVER;
+          return;
+        }
         spawnTarget();
       }
     }
@@ -799,30 +854,101 @@
   }
 
   function drawHUD() {
-    ctx.fillStyle = "rgba(8, 16, 32, 0.72)";
-    ctx.fillRect(20, 20, 250, 84);
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.4)";
+    const lvl = LEVELS[selectedLevel];
+    const mirrorDeg = (((armAngle - MIN_ANGLE) / (MAX_ANGLE - MIN_ANGLE)) * 120).toFixed(1);
+    const routePct = Math.min(100, Math.round((routeFixes / routeGoal) * 100));
+    const fogPct = Math.round(fogIntensity * 100);
+
+    // Left nautical telemetry panel
+    ctx.fillStyle = "rgba(6, 14, 28, 0.8)";
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(20, 20, 250, 84);
+    ctx.beginPath();
+    ctx.roundRect(18, 16, 330, 108, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffd86b";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillText(`LVL ${selectedLevel + 1}: ${lvl.name.toUpperCase()}`, 32, 40);
 
     ctx.fillStyle = "#e8eef7";
-    ctx.font = "bold 22px system-ui, sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText(`SCORE: ${score}`, 36, 52);
+    ctx.font = "bold 18px system-ui, sans-serif";
+    ctx.fillText(`SCORE: ${score}  (x${combo})`, 32, 66);
 
-    ctx.fillStyle = "#ffd86b";
+    ctx.fillStyle = "#7be0ff";
+    ctx.font = "15px system-ui, sans-serif";
+    ctx.fillText(`MIRROR: ${mirrorDeg}°   •   FOG: ${fogPct}%`, 32, 90);
+
+    // Lives indicator
+    ctx.fillStyle = "#ff7b7b";
     ctx.font = "16px system-ui, sans-serif";
-    ctx.fillText(`COMBO: x${combo}`, 36, 82);
+    const hearts = "♥ ".repeat(lives) + "♡ ".repeat(Math.max(0, 3 - lives));
+    ctx.fillText(`LIVES: ${hearts.trim()}`, 32, 112);
 
-    ctx.fillStyle = "rgba(8, 16, 32, 0.72)";
-    ctx.fillRect(LOGICAL_WIDTH - 200, 20, 180, 56);
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.4)";
-    ctx.strokeRect(LOGICAL_WIDTH - 200, 20, 180, 56);
+    // Center Safe Route Progress bar
+    const barW = 300;
+    const barX = LOGICAL_WIDTH / 2 - barW / 2;
+    ctx.fillStyle = "rgba(6, 14, 28, 0.8)";
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
+    ctx.beginPath();
+    ctx.roundRect(barX - 16, 16, barW + 32, 54, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#cde0f5";
+    ctx.font = "bold 14px system-ui, sans-serif";
+    ctx.fillText(`SAFE ROUTE: ${routeFixes}/${routeGoal} (${routePct}%)`, LOGICAL_WIDTH / 2, 36);
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.fillRect(barX, 46, barW, 10);
+    ctx.fillStyle = "#ffd86b";
+    ctx.fillRect(barX, 46, (barW * routePct) / 100, 10);
+
+    // Right panel: Timer + Pause / Restart buttons
+    ctx.fillStyle = "rgba(6, 14, 28, 0.8)";
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
+    ctx.beginPath();
+    ctx.roundRect(LOGICAL_WIDTH - 232, 12, 218, 92, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    for (const btn of getHudButtons()) {
+      const hovered = isPointInRect(pointer.x, pointer.y, btn);
+      ctx.fillStyle = hovered ? "rgba(212, 175, 55, 0.35)" : "rgba(18, 40, 74, 0.85)";
+      ctx.strokeStyle = hovered ? "#ffd86b" : "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#e8eef7";
+      ctx.font = "bold 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + 23);
+    }
 
     ctx.fillStyle = timeRemaining <= 10 ? "#ff6b6b" : "#7be0ff";
-    ctx.font = "bold 24px system-ui, sans-serif";
+    ctx.font = "bold 22px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`${Math.ceil(timeRemaining)}s`, LOGICAL_WIDTH - 110, 56);
+    ctx.fillText(`TIME: ${Math.ceil(timeRemaining)}s`, LOGICAL_WIDTH - 123, 88);
+  }
+
+  function drawPaused() {
+    ctx.fillStyle = "rgba(4, 9, 20, 0.78)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd86b";
+    ctx.font = "bold 52px system-ui, sans-serif";
+    ctx.fillText("VOYAGE PAUSED", LOGICAL_WIDTH / 2, 250);
+
+    for (const btn of getPausedButtons()) {
+      drawButton(btn);
+    }
   }
 
   function drawGameOver() {
@@ -852,11 +978,20 @@
       drawTargets();
       drawSextant();
       drawParticles();
+      if (fogIntensity > 0) {
+        ctx.fillStyle = `rgba(180, 210, 235, ${(fogIntensity * 0.22).toFixed(3)})`;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      }
       if (flashAlpha > 0) {
         ctx.fillStyle = `rgba(255, 230, 140, ${flashAlpha})`;
         ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
       }
       drawHUD();
+    } else if (gameState === STATE.PAUSED) {
+      drawTargets();
+      drawSextant();
+      drawHUD();
+      drawPaused();
     } else if (gameState === STATE.MENU) {
       drawMainMenu();
     } else if (gameState === STATE.INSTRUCTIONS) {
