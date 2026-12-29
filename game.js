@@ -88,7 +88,12 @@
   const MAX_ANGLE = -0.18;
   const KEY_ROTATE_SPEED = 1.9;
 
-  const keys = { left: false, right: false };
+  const keys = {
+    m1Left: false,
+    m1Right: false,
+    m2Left: false,
+    m2Right: false,
+  };
 
   // Gameplay metrics
   let score = 0;
@@ -504,10 +509,14 @@
   }
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "ArrowLeft" || e.code === "KeyA") {
-      keys.left = true;
-    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
-      keys.right = true;
+    if (e.code === "KeyA") {
+      keys.m1Left = true;
+    } else if (e.code === "KeyD") {
+      keys.m1Right = true;
+    } else if (e.code === "ArrowLeft") {
+      keys.m2Left = true;
+    } else if (e.code === "ArrowRight") {
+      keys.m2Right = true;
     } else if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
       for (const m of horizonMirrors) {
@@ -544,10 +553,14 @@
   });
 
   window.addEventListener("keyup", (e) => {
-    if (e.code === "ArrowLeft" || e.code === "KeyA") {
-      keys.left = false;
-    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
-      keys.right = false;
+    if (e.code === "KeyA") {
+      keys.m1Left = false;
+    } else if (e.code === "KeyD") {
+      keys.m1Right = false;
+    } else if (e.code === "ArrowLeft") {
+      keys.m2Left = false;
+    } else if (e.code === "ArrowRight") {
+      keys.m2Right = false;
     }
   });
 
@@ -583,10 +596,13 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    if (gameState !== STATE.PLAYING) return;
+    // Smooth keyboard rotation for Mirror 1 (A/D) and Mirror 2 (Left/Right)
+    if (keys.m1Left) horizonMirrors[0].angle -= KEY_ROTATE_SPEED * dt;
+    if (keys.m1Right) horizonMirrors[0].angle += KEY_ROTATE_SPEED * dt;
+    if (keys.m2Left) horizonMirrors[1].angle -= KEY_ROTATE_SPEED * dt;
+    if (keys.m2Right) horizonMirrors[1].angle += KEY_ROTATE_SPEED * dt;
 
-    if (keys.left) armAngle = Math.max(MIN_ANGLE, armAngle - KEY_ROTATE_SPEED * dt);
-    if (keys.right) armAngle = Math.min(MAX_ANGLE, armAngle + KEY_ROTATE_SPEED * dt);
+    if (gameState !== STATE.PLAYING) return;
 
     timeRemaining -= dt;
     if (timeRemaining <= 0) {
@@ -865,9 +881,14 @@
       ctx.save();
       ctx.translate(m.x, m.y);
 
-      // Angle indicator arc
-      ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
-      ctx.lineWidth = 1.5;
+      // Immediate visual feedback ring when actively rotating
+      const isMirrorActive =
+        draggingMirror === m ||
+        (m.id === 1 && (keys.m1Left || keys.m1Right)) ||
+        (m.id === 2 && (keys.m2Left || keys.m2Right));
+
+      ctx.strokeStyle = isMirrorActive ? "#7be0ff" : "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = isMirrorActive ? 3 : 1.5;
       ctx.beginPath();
       ctx.arc(0, 0, m.radius + 10, 0, Math.PI * 2);
       ctx.stroke();
