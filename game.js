@@ -120,6 +120,10 @@
   let seaLaneAligned = false;
   let seaLaneCooldown = 0;
 
+  // Interactive tutorial state (active on Level 1 unless skipped)
+  let tutorialActive = false;
+  let tutorialStep = 0; // 0: lighthouse beam, 1: mirror 1, 2: mirror 2 / safe lane
+
   const bgStars = [];
   const targets = [];
   const particles = [];
@@ -224,6 +228,13 @@
 
     // Check safe sea-lane alignment
     const lane = getSeaLaneStatus();
+    if (tutorialActive) {
+      if (tutorialStep === 1 && lane.m1Ok) {
+        tutorialStep = 2;
+      } else if (tutorialStep === 2 && lane.valid) {
+        tutorialActive = false;
+      }
+    }
     if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
       seaLaneAligned = true;
       seaLaneCooldown = 2.0;
@@ -286,6 +297,13 @@
 
     // Check safe sea-lane alignment
     const lane = getSeaLaneStatus();
+    if (tutorialActive) {
+      if (tutorialStep === 1 && lane.m1Ok) {
+        tutorialStep = 2;
+      } else if (tutorialStep === 2 && lane.valid) {
+        tutorialActive = false;
+      }
+    }
     if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
       seaLaneAligned = true;
       seaLaneCooldown = 2.0;
@@ -317,6 +335,8 @@
     targets.length = 0;
     particles.length = 0;
     initShoals();
+    tutorialActive = selectedLevel === 0;
+    tutorialStep = 0;
     flashAlpha = 0;
     beamPulse = 0;
 
@@ -333,6 +353,13 @@
 
     // Check safe sea-lane alignment
     const lane = getSeaLaneStatus();
+    if (tutorialActive) {
+      if (tutorialStep === 1 && lane.m1Ok) {
+        tutorialStep = 2;
+      } else if (tutorialStep === 2 && lane.valid) {
+        tutorialActive = false;
+      }
+    }
     if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
       seaLaneAligned = true;
       seaLaneCooldown = 2.0;
@@ -430,10 +457,14 @@
   }
 
   function getHudButtons() {
-    return [
+    const btns = [
       { id: "pause", label: "PAUSE", x: LOGICAL_WIDTH - 220, y: 18, w: 94, h: 36 },
       { id: "restart", label: "RESTART", x: LOGICAL_WIDTH - 116, y: 18, w: 98, h: 36 },
     ];
+    if (tutorialActive) {
+      btns.push({ id: "skip_tutorial", label: "SKIP TUTORIAL", x: LOGICAL_WIDTH / 2 - 80, y: 148, w: 160, h: 30 });
+    }
+    return btns;
   }
 
   function getPausedButtons() {
@@ -508,6 +539,9 @@
     if (isPointInRect(pos.x, pos.y, lhRect)) {
       lighthouseFast = !lighthouseFast;
       lighthouseFlash = 1.0;
+      if (tutorialActive && tutorialStep === 0) {
+        tutorialStep = 1;
+      }
       playClick();
       return;
     }
@@ -556,6 +590,9 @@
     if (isPointInRect(pos.x, pos.y, lhRect)) {
       lighthouseFast = !lighthouseFast;
       lighthouseFlash = 1.0;
+      if (tutorialActive && tutorialStep === 0) {
+        tutorialStep = 1;
+      }
       playClick();
       return;
     }
@@ -595,6 +632,8 @@
 
     if (btn.id === "play" || btn.id === "retry" || btn.id === "restart") {
       startGame();
+    } else if (btn.id === "skip_tutorial") {
+      tutorialActive = false;
     } else if (btn.id === "next_level") {
       selectedLevel = Math.min(LEVELS.length - 1, selectedLevel + 1);
       startGame();
@@ -636,6 +675,9 @@
     if (isPointInRect(pos.x, pos.y, lhRect)) {
       lighthouseFast = !lighthouseFast;
       lighthouseFlash = 1.0;
+      if (tutorialActive && tutorialStep === 0) {
+        tutorialStep = 1;
+      }
       playClick();
       return;
     }
@@ -721,6 +763,13 @@
 
     // Check safe sea-lane alignment
     const lane = getSeaLaneStatus();
+    if (tutorialActive) {
+      if (tutorialStep === 1 && lane.m1Ok) {
+        tutorialStep = 2;
+      } else if (tutorialStep === 2 && lane.valid) {
+        tutorialActive = false;
+      }
+    }
     if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
       seaLaneAligned = true;
       seaLaneCooldown = 2.0;
@@ -1346,6 +1395,13 @@
 
     // Check safe sea-lane alignment
     const lane = getSeaLaneStatus();
+    if (tutorialActive) {
+      if (tutorialStep === 1 && lane.m1Ok) {
+        tutorialStep = 2;
+      } else if (tutorialStep === 2 && lane.valid) {
+        tutorialActive = false;
+      }
+    }
     if (lane.valid && !seaLaneAligned && seaLaneCooldown <= 0) {
       seaLaneAligned = true;
       seaLaneCooldown = 2.0;
@@ -1447,6 +1503,27 @@
     ctx.textAlign = "center";
     ctx.fillText(`TIME: ${Math.ceil(timeRemaining)}s`, LOGICAL_WIDTH - 123, 88);
 
+    // Interactive tutorial banner
+    if (tutorialActive) {
+      const steps = [
+        "STEP 1/3: Click the Lighthouse lantern room to boost the Fresnel beacon.",
+        "STEP 2/3: Rotate Mirror 1 (A/D or drag) until the beam points to Mirror 2.",
+        "STEP 3/3: Rotate Mirror 2 (←/→ or drag) to align the green Safe Lane to the Harbor!",
+      ];
+      ctx.fillStyle = "rgba(8, 22, 44, 0.9)";
+      ctx.strokeStyle = "#7be0ff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(LOGICAL_WIDTH / 2 - 330, 84, 660, 56, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffd86b";
+      ctx.font = "bold 15px system-ui, sans-serif";
+      ctx.fillText(steps[tutorialStep], LOGICAL_WIDTH / 2, 117);
+    }
+
     // Simple introductory hint on Level 1
     if (selectedLevel === 0) {
       ctx.fillStyle = "rgba(6, 14, 28, 0.72)";
@@ -1538,6 +1615,9 @@
     if (isPointInRect(pos.x, pos.y, lhRect)) {
       lighthouseFast = !lighthouseFast;
       lighthouseFlash = 1.0;
+      if (tutorialActive && tutorialStep === 0) {
+        tutorialStep = 1;
+      }
       playClick();
       return;
     }
