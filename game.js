@@ -101,6 +101,9 @@
   let fogIntensity = 0.15;
   let flashAlpha = 0;
   let beamPulse = 0;
+  let lighthouseAngle = 0;
+  let lighthouseFast = false;
+  let lighthouseFlash = 0;
 
   const bgStars = [];
   const targets = [];
@@ -376,6 +379,14 @@
     pointer.x = pos.x;
     pointer.y = pos.y;
 
+    const lhRect = { x: 140, y: 265, w: 50, h: 55 };
+    if (isPointInRect(pos.x, pos.y, lhRect)) {
+      lighthouseFast = !lighthouseFast;
+      lighthouseFlash = 1.0;
+      playClick();
+      return;
+    }
+
     if (gameState === STATE.PLAYING) {
       const hoveredHud = getHudButtons().some((b) => isPointInRect(pos.x, pos.y, b));
       if (!hoveredHud) {
@@ -397,6 +408,14 @@
     const pos = getCanvasCoords(e.clientX, e.clientY);
     pointer.x = pos.x;
     pointer.y = pos.y;
+
+    const lhRect = { x: 140, y: 265, w: 50, h: 55 };
+    if (isPointInRect(pos.x, pos.y, lhRect)) {
+      lighthouseFast = !lighthouseFast;
+      lighthouseFlash = 1.0;
+      playClick();
+      return;
+    }
 
     if (gameState === STATE.PLAYING) {
       for (const b of getHudButtons()) {
@@ -454,7 +473,15 @@
       keys.right = true;
     } else if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
-      if (gameState === STATE.PLAYING) {
+      const lhRect = { x: 140, y: 265, w: 50, h: 55 };
+    if (isPointInRect(pos.x, pos.y, lhRect)) {
+      lighthouseFast = !lighthouseFast;
+      lighthouseFlash = 1.0;
+      playClick();
+      return;
+    }
+
+    if (gameState === STATE.PLAYING) {
         fireSextantPulse();
       } else if (gameState === STATE.MENU) {
         playClick();
@@ -500,6 +527,8 @@
 
     if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.2);
     if (beamPulse > 0) beamPulse = Math.max(0, beamPulse - dt * 3.5);
+    if (lighthouseFlash > 0) lighthouseFlash = Math.max(0, lighthouseFlash - dt * 2.5);
+    lighthouseAngle += dt * (lighthouseFast ? 1.55 : 0.65);
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -613,16 +642,18 @@
     const lhX = 165;
     const lhTopY = 290;
 
-    // Animated rotating Fresnel lighthouse beams
+    // Animated rotating Fresnel lighthouse beams (additive volumetric gradients)
     ctx.save();
     ctx.translate(lhX, lhTopY);
-    const sweep = Math.sin(elapsedTime * 0.65) * 0.55;
+    ctx.globalCompositeOperation = "lighter";
+    const sweep = Math.sin(lighthouseAngle) * 0.62;
     for (const dir of [sweep, sweep + Math.PI]) {
-      const beamLen = 1180;
-      const spread = 0.14;
-      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, beamLen);
-      grad.addColorStop(0, "rgba(255, 234, 150, 0.38)");
-      grad.addColorStop(0.45, "rgba(255, 220, 120, 0.11)");
+      const beamLen = 1220;
+      const spread = 0.13 + lighthouseFlash * 0.04;
+      const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, beamLen);
+      grad.addColorStop(0, `rgba(255, 240, 175, ${(0.45 + lighthouseFlash * 0.25).toFixed(2)})`);
+      grad.addColorStop(0.35, "rgba(255, 220, 120, 0.14)");
+      grad.addColorStop(0.75, "rgba(130, 200, 255, 0.04)");
       grad.addColorStop(1, "rgba(120, 200, 255, 0)");
 
       ctx.fillStyle = grad;
@@ -677,11 +708,21 @@
     ctx.closePath();
     ctx.fill();
 
-    // Gallery deck & lantern room
+    // Gallery deck & lantern room with rotating beacon-prism
     ctx.fillStyle = "#1b2838";
     ctx.fillRect(lhX - 19, lhTopY + 14, 38, 9);
     ctx.fillStyle = "#ffe58f";
     ctx.fillRect(lhX - 11, lhTopY - 6, 22, 20);
+
+    // Beacon-prism core glow
+    const prismGlow = ctx.createRadialGradient(lhX, lhTopY + 4, 2, lhX, lhTopY + 4, 36);
+    prismGlow.addColorStop(0, "rgba(255, 250, 210, 0.95)");
+    prismGlow.addColorStop(0.4, "rgba(255, 215, 110, 0.4)");
+    prismGlow.addColorStop(1, "rgba(255, 215, 110, 0)");
+    ctx.fillStyle = prismGlow;
+    ctx.beginPath();
+    ctx.arc(lhX, lhTopY + 4, 36, 0, Math.PI * 2);
+    ctx.fill();
 
     // Lighthouse cap
     ctx.fillStyle = "#1b2838";
@@ -698,6 +739,15 @@
     seaGrad.addColorStop(0.5, "#06172e");
     seaGrad.addColorStop(1, "#020812");
     ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, HORIZON_Y, LOGICAL_WIDTH, LOGICAL_HEIGHT - HORIZON_Y);
+
+    // Spotlight illumination on the ocean surface from lighthouse beam
+    const beamOceanX = lhX + 360 + Math.sin(lighthouseAngle) * 320;
+    const spotGrad = ctx.createRadialGradient(beamOceanX, HORIZON_Y + 45, 10, beamOceanX, HORIZON_Y + 45, 240);
+    spotGrad.addColorStop(0, "rgba(255, 230, 145, 0.22)");
+    spotGrad.addColorStop(0.5, "rgba(140, 205, 255, 0.08)");
+    spotGrad.addColorStop(1, "rgba(10, 30, 60, 0)");
+    ctx.fillStyle = spotGrad;
     ctx.fillRect(0, HORIZON_Y, LOGICAL_WIDTH, LOGICAL_HEIGHT - HORIZON_Y);
 
     // Shimmering moonlight reflection on water
@@ -1050,6 +1100,14 @@
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     drawCoastalBackground();
+
+    const lhRect = { x: 140, y: 265, w: 50, h: 55 };
+    if (isPointInRect(pos.x, pos.y, lhRect)) {
+      lighthouseFast = !lighthouseFast;
+      lighthouseFlash = 1.0;
+      playClick();
+      return;
+    }
 
     if (gameState === STATE.PLAYING) {
       drawTargets();
